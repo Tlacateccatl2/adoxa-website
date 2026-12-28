@@ -5,7 +5,9 @@
   const fill = (s, v) => s.replace(/\{(\w)\}/g, (_, k) => v[k]);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DAY = 864e5, COLS = 52;
-  const C = { lived: '#E9E7E2', now: '#E2A856', free: '#2F8F62', sleep: '#7C86D9', phone: '#D46D45' };
+  // `free` weeks are hollow, like the ones ahead in the logo.
+  const DAYLIGHT = { lived: '#0A0A0A', now: '#0A0A0A', free: null, edge: '#A3A39E', sleep: '#B9B9B4', phone: '#B45730', ring: '#B45730' };
+  const NIGHT = { lived: '#FFFFFF', now: '#FFFFFF', free: null, edge: 'rgba(255,255,255,.55)', sleep: 'rgba(255,255,255,.3)', phone: '#E58A5C', ring: '#E58A5C' };
 
   // The same sums as the app: src/domain/life/{lifeStats,lifeGridLayout,phoneProjection}.ts
   const utc = (y, m, d) => Date.UTC(y, m, d);
@@ -27,15 +29,19 @@
   }
 
   const kind = (s, i) => (i < s.now ? 'lived' : i === s.now ? 'now' : i >= s.cells - s.phone ? 'phone' : i >= s.cells - s.phone - s.sleep ? 'sleep' : 'free');
-  function paint(ctx, s, x, y, w, upto = s.cells) {
-    const p = w / COLS, c = p * 0.8, gap = p * 0.9;
+  function paint(ctx, s, C, x, y, w, upto = s.cells) {
+    const p = w / COLS, c = p * 0.76, gap = p * 0.9, lw = Math.max(0.6, Math.min(1, p * 0.09));
+    const box = (px, py, side, r) => { ctx.beginPath(); ctx.roundRect(px, py, side, side, r); };
+    ctx.lineWidth = lw;
     for (let i = 0; i < Math.min(upto, s.cells); i++) {
-      const r = Math.floor(i / COLS), k = kind(s, i);
-      ctx.fillStyle = C[k];
-      const g = k === 'now' ? p * 0.18 : 0;
-      ctx.beginPath();
-      ctx.roundRect(x + (i % COLS) * p - g, y + r * p + Math.floor(r / 10) * gap - g, c + 2 * g, c + 2 * g, c * 0.22);
-      ctx.fill();
+      const r = Math.floor(i / COLS), k = kind(s, i), px = x + (i % COLS) * p, py = y + r * p + Math.floor(r / 10) * gap;
+      if (C[k]) { ctx.fillStyle = C[k]; box(px, py, c, c * 0.24); ctx.fill(); }
+      else { ctx.strokeStyle = C.edge; box(px + lw / 2, py + lw / 2, c - lw, c * 0.22); ctx.stroke(); }
+    }
+    if (upto > s.now) {
+      const r = Math.floor(s.now / COLS), g = Math.max(1.6, p * 0.22);
+      ctx.strokeStyle = C.ring; ctx.lineWidth = Math.max(1.2, p * 0.13);
+      box(x + (s.now % COLS) * p - g, y + r * p + Math.floor(r / 10) * gap - g, c + 2 * g, c * 0.4); ctx.stroke();
     }
   }
   const gridH = (s, w) => { const p = w / COLS, r = Math.ceil(s.cells / COLS); return r * p + Math.floor((r - 1) / 10) * p * 0.9; };
@@ -43,7 +49,7 @@
   const cv = $('grid'), ctx = cv.getContext('2d');
   let state, raf;
   function size() {
-    const w = cv.clientWidth, dpr = Math.min(3, devicePixelRatio || 1), h = Math.ceil(gridH(state, w)) + 2;
+    const w = cv.clientWidth, dpr = Math.min(3, devicePixelRatio || 1), h = Math.ceil(gridH(state, w - 6)) + 6;
     cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return [w, h];
@@ -51,13 +57,13 @@
   function draw(sweep) {
     cancelAnimationFrame(raf);
     const [w, h] = size();
-    if (!sweep || still) return paint(ctx, state, 1, 1, w - 2);
+    if (!sweep || still) return paint(ctx, state, DAYLIGHT, 3, 3, w - 6);
     let t0;
     const step = (ts) => {
       t0 ??= ts;
       const f = Math.min(1, (ts - t0) / 1100), e = 1 - (1 - f) ** 3;
       ctx.clearRect(0, 0, w, h);
-      paint(ctx, state, 1, 1, w - 2, Math.ceil(state.cells * e));
+      paint(ctx, state, DAYLIGHT, 3, 3, w - 6, Math.ceil(state.cells * e));
       if (f < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
@@ -94,7 +100,16 @@
     $('nLived').textContent = fmt(s.lived); $('nSleep').textContent = fmt(s.sleep); $('nPhone').textContent = fmt(s.phone); $('nFree').textContent = fmt(s.free);
     draw(sweep);
   }
-  bday.addEventListener('change', () => update(true));
+  const bday0 = $('bday0');
+  bday0.max = bday.max;
+  bday.addEventListener('change', () => { bday0.value = bday.value; update(true); });
+  bday0.addEventListener('change', () => { bday.value = bday0.value; update(true); });
+  $('start').addEventListener('submit', (e) => {
+    e.preventDefault();
+    $(bday.value && innerWidth <= 860 ? 'line' : 'weeks').scrollIntoView({ behavior: still ? 'auto' : 'smooth' });
+    if (!bday.value) bday.focus({ preventScroll: true });
+    else setTimeout(() => update(true), still ? 0 : 450);
+  });
   born.addEventListener('change', () => { if (!ownHours) hours.value = countries[born.value][1]; update(true); });
   hours.addEventListener('input', () => { ownHours = true; update(false); });
   $('life').addEventListener('submit', (e) => e.preventDefault());
@@ -102,23 +117,37 @@
   new ResizeObserver(() => { if (cv.clientWidth !== lastW) { lastW = cv.clientWidth; if (state) draw(false); } }).observe(cv);
   update(true);
 
+  // The hero's sky, for the picture people share.
+  function sky(x, W, H) {
+    x.fillStyle = '#0B1014'; x.fillRect(0, 0, W, H);
+    [[0.95, 0.96, 0.75, '190,104,62', 0.95], [0.5, 0.8, 0.45, '150,128,112', 0.45], [1, 0.12, 0.7, '40,92,110', 0.95], [0.2, 0, 0.6, '20,62,78', 0.9], [0, 0.95, 0.5, '17,50,64', 0.9]].forEach(([cx, cy, r, rgb, a]) => {
+      const g = x.createRadialGradient(cx * W, cy * H, 0, cx * W, cy * H, r * H * 0.72);
+      g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.5, `rgba(${rgb},${a * 0.42})`); g.addColorStop(1, `rgba(${rgb},0)`);
+      x.fillStyle = g; x.fillRect(0, 0, W, H);
+    });
+    const d = x.getImageData(0, 0, W, H), px = d.data;
+    for (let i = 0; i < px.length; i += 4) { const n = (Math.random() - 0.5) * 26; px[i] += n; px[i + 1] += n; px[i + 2] += n; }
+    x.putImageData(d, 0, 0);
+  }
+
   // A 9:16 picture for stories. It never carries the birthday.
   $('save').addEventListener('click', async () => {
-    const W = 1080, H = 1920, im = document.createElement('canvas'); im.width = W; im.height = H;
+    const W = 1080, H = 1920, L = 96, im = document.createElement('canvas'); im.width = W; im.height = H;
     const x = im.getContext('2d'), s = state;
-    await document.fonts.ready;
-    x.fillStyle = '#0D0E11'; x.fillRect(0, 0, W, H);
-    const text = (str, px, py, sizePx, color, wt = 700) => { x.font = `${wt} ${sizePx}px Jakarta, sans-serif`; x.fillStyle = color; x.fillText(str, px, py); };
-    x.textAlign = 'left'; text(t.img1, 90, 215, 76, '#EDEBE6');
-    let gw = 900; const maxH = 1230; const hh = gridH(s, gw); if (hh > maxH) gw *= maxH / hh;
-    const gx = 90, gy = 420, gh = gridH(s, gw);
-    [['lived', s.lived], ['sleep', s.sleep], ['phone', s.phone], ['free', s.free]].forEach(([k, n], i) => {
-      const px = 90 + i * 228;
-      x.fillStyle = C[k]; x.fillRect(px, 272, 204, 8);
-      text(fmt(n), px, 330, 46, '#EDEBE6'); text(t[k], px, 368, 28, '#A9ABB3', 500);
+    await Promise.all(['400 90px Newsreader', '400 30px Geist'].map((f) => document.fonts.load(f)));
+    sky(x, W, H);
+    const text = (str, px, py, font, color) => { x.font = font; x.fillStyle = color; x.fillText(str, px, py); };
+    x.letterSpacing = '-2px'; text(t.img1, L - 4, 236, '400 100px Newsreader, serif', '#fff'); x.letterSpacing = '0px';
+    [['lived', s.lived], ['free', s.free], ['sleep', s.sleep], ['phone', s.phone]].forEach(([k, n], i) => {
+      const px = L + i * 226;
+      text(fmt(n), px, 338, '400 54px Newsreader, serif', '#fff');
+      x.beginPath(); x.roundRect(px + 1, 361, 18, 18, 5);
+      if (NIGHT[k]) { x.fillStyle = NIGHT[k]; x.fill(); } else { x.strokeStyle = NIGHT.edge; x.lineWidth = 1.5; x.stroke(); }
+      text(t[k], px + 30, 379, '400 26px Geist, sans-serif', 'rgba(255,255,255,.8)');
     });
-    paint(x, s, gx + (900 - gw) / 2, gy, gw);
-    text(t.img2, 90, Math.max(gy + gh + 90, 1760), 44, '#E2A856');
+    const maxW = W - 2 * L, maxH = 1240, k = Math.min(1, maxH / gridH(s, maxW)), gw = maxW * k;
+    paint(x, s, NIGHT, L, 440, gw);
+    text(t.img2, L, 1790, '400 40px Geist, sans-serif', '#fff');
     const blob = await new Promise((r) => im.toBlob(r, 'image/png'));
     const file = new File([blob], t.file, { type: 'image/png' });
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
