@@ -1,0 +1,15 @@
+/privacy https://martifexlabs.com/adoxa/privacy 302
+/terms https://martifexlabs.com/adoxa/terms 302
+/es/privacy https://martifexlabs.com/adoxa/es/privacy 302
+/es/terms https://martifexlabs.com/adoxa/es/terms 302
+/support https://martifexlabs.com/support/ 302
+/shop https://shop.adoxa.app/ 302
+/cart https://shop.adoxa.app/cart 301
+/collections https://shop.adoxa.app/collections 301
+/products/* https://shop.adoxa.app/products/:splat 301
+/collections/* https://shop.adoxa.app/collections/:splat 301
+/pages/* https://shop.adoxa.app/pages/:splat 301
+/policies/* https://shop.adoxa.app/policies/:splat 301
+/blogs/* https://shop.adoxa.app/blogs/:splat 301
+/account/* https://shop.adoxa.app/account/:splat 301
+/cart/* https://shop.adoxa.app/cart/:splat 301
